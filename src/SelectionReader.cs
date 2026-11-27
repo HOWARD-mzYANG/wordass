@@ -13,15 +13,15 @@ namespace WordAss
         private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(8);
         private readonly HashSet<uint> reading = new HashSet<uint>();
 
-        public Task<string> ReadAsync(uint processId, Point start, Point end, IntPtr window)
+        public Task<string> ReadAsync(uint processId, Point start, Point end, IntPtr window, IntPtr pressedControl)
         {
             return ReadAsync(processId, () =>
             {
-                string text = Selection.Read(start, end, window);
+                string text = Selection.Read(start, end, window, pressedControl);
                 if (!string.IsNullOrWhiteSpace(text)) return text;
                 // Some providers publish their final selection after the mouse-up event.
                 Thread.Sleep(120);
-                return Selection.Read(start, end, window);
+                return Selection.Read(start, end, window, pressedControl);
             }, ReadTimeout);
         }
 

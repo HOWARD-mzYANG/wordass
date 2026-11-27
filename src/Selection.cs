@@ -39,7 +39,7 @@ namespace WordAss
         private IntPtr origin;
 
         public event Action<Point> MousePressed;
-        public event Action<Point, Point, IntPtr> Selected;
+        public event Action<Point, Point, IntPtr, IntPtr> Selected;
         public event Action<Point> ClipboardRequested;
         public string Shortcut { get; private set; }
 
@@ -91,27 +91,31 @@ namespace WordAss
             if (!disposed && code == 0 && (message.ToInt32() == LeftDown || message.ToInt32() == LeftUp))
             {
                 var mouse = (MouseData)Marshal.PtrToStructure(data, typeof(MouseData));
-                uiDispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => ProcessMouse(message, mouse)));
+                // WPS can cover the editor with its selection toolbar by the time the mouse is released.
+                var pressedControl = message.ToInt32() == LeftDown ? WindowFromPoint(mouse.Position) : IntPtr.Zero;
+                uiDispatcher.BeginInvoke(DispatcherPriority.Input, new Action(() => ProcessMouse(message, mouse, pressedControl)));
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
         }
 
-        private void ProcessMouse(IntPtr message, MouseData mouse)
+        private void ProcessMouse(IntPtr message, MouseData mouse, IntPtr pressedControl)
         {
             if (disposed) return;
             var point = new Point(mouse.Position.X, mouse.Position.Y);
             if (message.ToInt32() == LeftDown)
             {
                 down = point;
-                origin = GetAncestor(WindowFromPoint(mouse.Position), Root);
+                origin = pressedControl;
                 var pressed = MousePressed;
                 if (pressed != null) pressed(point);
                 return;
             }
             if (origin == IntPtr.Zero) return;
 
-            IntPtr window = origin;
+            IntPtr control = origin;
+            IntPtr window = RootWindow(control);
             origin = IntPtr.Zero;
+            if (window == IntPtr.Zero) return;
             bool drag = Math.Abs(point.X - down.X) >= Math.Max(5, GetSystemMetrics(68)) ||
                 Math.Abs(point.Y - down.Y) >= Math.Max(5, GetSystemMetrics(69));
             bool doubleClick = !drag && window == previousClickWindow &&
@@ -123,7 +127,7 @@ namespace WordAss
             previousClickWindow = drag || doubleClick ? IntPtr.Zero : window;
 
             var selected = Selected;
-            if ((drag || doubleClick) && selected != null) selected(down, point, window);
+            if ((drag || doubleClick) && selected != null) selected(down, point, window, control);
         }
 
         private IntPtr WindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -137,7 +141,7 @@ namespace WordAss
             return IntPtr.Zero;
         }
 
-        public static string Read(Point start, Point end, IntPtr window)
+        public static string Read(Point start, Point end, IntPtr window, IntPtr pressedControl)
         {
             if (window != GetForegroundWindow()) return null;
             var visited = new HashSet<AutomationElement>();
@@ -152,6 +156,10 @@ namespace WordAss
             catch (InvalidOperationException) { }
             catch (COMException) { }
             catch (UnauthorizedAccessException) { }
+
+            if (window != GetForegroundWindow()) return null;
+            var writerText = WpsWriterSelection.Read(window, pressedControl, start, end);
+            if (writerText != null) return window == GetForegroundWindow() ? writerText : null;
 
             // Visit the same physical points for either drag direction, including text beside a boundary.
             foreach (var point in ProbePoints(start, end))
@@ -218,6 +226,11 @@ namespace WordAss
             uint id;
             GetWindowThreadProcessId(window, out id);
             return id;
+        }
+
+        internal static IntPtr RootWindow(IntPtr window)
+        {
+            return GetAncestor(window, Root);
         }
 
         private static string ReadText(AutomationElement element)

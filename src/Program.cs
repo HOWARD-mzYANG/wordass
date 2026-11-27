@@ -123,7 +123,7 @@ namespace WordAss
             if (transientLookup != null && !transientLookup.Contains(point)) transientLookup.Close();
         }
 
-        private async void CaptureAsync(Point start, Point end, IntPtr window)
+        private async void CaptureAsync(Point start, Point end, IntPtr window, IntPtr pressedControl)
         {
             if (settings != null || Windows.OfType<LookupWindow>().Any(popup => popup.Handle == window) ||
                 (wordbook != null && new WindowInteropHelper(wordbook).Handle == window)) return;
@@ -131,7 +131,7 @@ namespace WordAss
             int version = ++captureVersion;
             await Task.Delay(90);
             if (version != captureVersion) return;
-            string text = await selectionReader.ReadAsync(Selection.ProcessId(window), start, end, window);
+            string text = await selectionReader.ReadAsync(Selection.ProcessId(window), start, end, window, pressedControl);
             if (version == captureVersion && settings == null && !string.IsNullOrWhiteSpace(text)) ShowLookup(text, end);
         }
 
