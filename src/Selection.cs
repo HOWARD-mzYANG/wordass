@@ -158,8 +158,8 @@ namespace WordAss
             catch (UnauthorizedAccessException) { }
 
             if (window != GetForegroundWindow()) return null;
-            var writerText = WpsWriterSelection.Read(window, pressedControl, start, end);
-            if (writerText != null) return window == GetForegroundWindow() ? writerText : null;
+            var wpsText = WpsSelection.Read(window, pressedControl, start, end);
+            if (wpsText != null) return window == GetForegroundWindow() ? wpsText : null;
 
             // Visit the same physical points for either drag direction, including text beside a boundary.
             foreach (var point in ProbePoints(start, end))

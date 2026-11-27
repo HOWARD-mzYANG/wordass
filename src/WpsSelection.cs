@@ -8,15 +8,21 @@ using Microsoft.CSharp.RuntimeBinder;
 
 namespace WordAss
 {
-    internal static class WpsWriterSelection
+    internal static class WpsSelection
     {
         public static string Read(IntPtr sourceWindow, IntPtr pressedControl, Point start, Point end)
         {
             object window = null, selection = null;
             try
             {
-                using (var source = Process.GetProcessById((int)Selection.ProcessId(sourceWindow)))
+                if (!IsWindowVisible(pressedControl) || Selection.RootWindow(pressedControl) != sourceWindow) return null;
+                using (var source = Process.GetProcessById((int)Selection.ProcessId(pressedControl)))
+                {
+                    // The PDF page belongs to wpspdf even when the tab frame belongs to wps.
+                    if (string.Equals(source.ProcessName, "wpspdf", StringComparison.OrdinalIgnoreCase))
+                        return ReadPdf(pressedControl);
                     if (!string.Equals(source.ProcessName, "wps", StringComparison.OrdinalIgnoreCase)) return null;
+                }
 
                 // Ask the editor under the gesture, including when multiple Writer processes are running.
                 window = EditorWindow(sourceWindow, pressedControl);
@@ -47,20 +53,42 @@ namespace WordAss
             return null;
         }
 
+        private static string ReadPdf(IntPtr page)
+        {
+            object window = null, document = null, selection = null;
+            try
+            {
+                window = NativeWindow(page);
+                if (window == null || !(bool)((dynamic)window).Active) return null;
+                document = ((dynamic)window).Document;
+                selection = ((dynamic)document).Selection;
+                string text = ((dynamic)selection).Text();
+                return string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+            }
+            finally
+            {
+                Release(selection);
+                Release(document);
+                Release(window);
+            }
+        }
+
+        private static object NativeWindow(IntPtr handle)
+        {
+            var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
+            object window;
+            const uint nativeObjectModel = 0xfffffff0; // OBJID_NATIVEOM
+            return AccessibleObjectFromWindow(handle, nativeObjectModel, ref dispatch, out window) == 0 ? window : null;
+        }
+
         private static object EditorWindow(IntPtr sourceWindow, IntPtr hit)
         {
-            if (Selection.RootWindow(hit) != sourceWindow) return null;
             var name = new StringBuilder(64);
             while (hit != IntPtr.Zero && hit != sourceWindow)
             {
                 GetClassName(hit, name, name.Capacity);
                 if (name.ToString() == "_WwG")
-                {
-                    var dispatch = new Guid("00020400-0000-0000-C000-000000000046");
-                    object window;
-                    const uint nativeObjectModel = 0xfffffff0; // OBJID_NATIVEOM
-                    return AccessibleObjectFromWindow(hit, nativeObjectModel, ref dispatch, out window) == 0 ? window : null;
-                }
+                    return NativeWindow(hit);
                 hit = GetAncestor(hit, 1);
             }
             return null;
